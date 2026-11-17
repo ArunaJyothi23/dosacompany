@@ -190,7 +190,7 @@ export default function AdminEposPage() {
               <h3 className="font-extrabold text-admin-foreground mb-3">Webhook Endpoint</h3>
               <p className="text-xs text-admin-muted mb-3">Configure this URL in your EPOS system to receive order status updates:</p>
               <div className="flex items-center gap-3 px-4 py-3 rounded-xl border font-mono text-sm" style={{ background: 'var(--admin-bg)', borderColor: 'var(--admin-border)', color: '#10984B' }}>
-                https://dosacompany.co.uk/api/webhooks/epos
+                https://watanrestaurant.co.uk/api/webhooks/epos
               </div>
             </div>
           </div>

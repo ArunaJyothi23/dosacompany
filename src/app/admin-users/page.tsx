@@ -80,7 +80,7 @@ function UserModal({ user, onClose, onSave }: UserModalProps) {
             </div>
             <div>
               <label className="block text-xs font-bold text-admin-muted mb-1.5 uppercase tracking-wide">Email</label>
-              <input type="email" value={form.email} onChange={(e) => setForm(f => ({ ...f, email: e.target.value }))} className="w-full px-3 py-2.5 rounded-xl text-sm font-semibold text-admin-foreground border outline-none focus:border-primary" style={{ background: 'var(--admin-bg)', borderColor: 'var(--admin-border)' }} placeholder="email@dosacompany.co.uk" />
+              <input type="email" value={form.email} onChange={(e) => setForm(f => ({ ...f, email: e.target.value }))} className="w-full px-3 py-2.5 rounded-xl text-sm font-semibold text-admin-foreground border outline-none focus:border-primary" style={{ background: 'var(--admin-bg)', borderColor: 'var(--admin-border)' }} placeholder="email@watanrestaurant.co.uk" />
             </div>
           </div>
           {isNew && (
