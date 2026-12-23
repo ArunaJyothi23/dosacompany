@@ -1,142 +1,117 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import AdminLayout from '@/components/AdminLayout';
-import { Users, Plus, Edit2, Trash2, X, Check, Shield, Eye, EyeOff, Mail } from 'lucide-react';
+import { Users, Plus, Edit2, Trash2, X, Check, Shield, Eye, EyeOff, Mail, Lock } from 'lucide-react';
+import {
+  AdminAccount,
+  AdminRole,
+  ROLE_LABELS,
+  getManagedAccounts,
+  getSession,
+  saveManagedAccounts,
+} from '@/lib/adminAuth';
+import { LOCATIONS, LocationId } from '@/lib/locations';
 
-type Role = 'SUPER_ADMIN' | 'RESTAURANT_ADMIN' | 'MANAGER' | 'STAFF';
-type UserStatus = 'active' | 'inactive';
-
-interface AdminUser {
-  id: string;
-  name: string;
-  email: string;
-  role: Role;
-  status: UserStatus;
-  lastLogin: string;
-  createdAt: string;
-  permissions: string[];
-}
-
-const ROLE_CONFIG: Record<Role, { label: string; color: string; bg: string; description: string }> = {
-  SUPER_ADMIN: { label: 'Super Admin', color: '#ED2024', bg: 'rgba(237,32,36,0.15)', description: 'Full system access including settings, users, and all data' },
-  RESTAURANT_ADMIN: { label: 'Restaurant Admin', color: '#8B5CF6', bg: 'rgba(139,92,246,0.15)', description: 'Full restaurant management except system settings' },
-  MANAGER: { label: 'Manager', color: '#3B82F6', bg: 'rgba(59,130,246,0.15)', description: 'Orders, menu, tables, refunds and reports' },
-  STAFF: { label: 'Staff', color: '#10984B', bg: 'rgba(16,152,75,0.15)', description: 'View orders and update kitchen status only' },
+const ROLE_COLORS: Record<AdminRole, { color: string; bg: string; desc: string }> = {
+  SUPER_ADMIN: { color: '#D4B275', bg: 'rgba(212,178,117,0.18)', desc: 'Full control including Delete, Integrations & all accounts' },
+  CENTRAL_OPS: { color: '#8B5CF6', bg: 'rgba(139,92,246,0.15)', desc: 'Watan Admin — manages all 4 branches (no delete, no secret keys)' },
+  RESTAURANT_MANAGER: { color: '#3B82F6', bg: 'rgba(59,130,246,0.15)', desc: 'Branch Manager — locked to assigned branch' },
+  ORDER_MANAGER: { color: '#06B6D4', bg: 'rgba(6,182,212,0.15)', desc: 'Manages incoming orders' },
+  KITCHEN_STAFF: { color: '#10984B', bg: 'rgba(16,152,75,0.15)', desc: 'Kitchen display tickets only' },
+  DELIVERY_MANAGER: { color: '#F59E0B', bg: 'rgba(245,158,11,0.15)', desc: 'Delivery orders & drivers' },
+  FINANCE: { color: '#EC4899', bg: 'rgba(236,72,153,0.15)', desc: 'Payments & refunds reporting' },
 };
 
-const PERMISSIONS_BY_ROLE: Record<Role, string[]> = {
-  SUPER_ADMIN: ['Dashboard', 'Orders', 'Tables', 'QR Manager', 'Menu', 'Modifiers', 'Payments', 'Refunds', 'EPOS', 'Kitchen', 'Analytics', 'Settings', 'Users & Roles', 'Audit Logs'],
-  RESTAURANT_ADMIN: ['Dashboard', 'Orders', 'Tables', 'QR Manager', 'Menu', 'Modifiers', 'Payments', 'Refunds', 'EPOS', 'Kitchen', 'Analytics'],
-  MANAGER: ['Dashboard', 'Orders', 'Tables', 'Menu', 'Payments', 'Refunds', 'Kitchen', 'Analytics'],
-  STAFF: ['Dashboard', 'Orders', 'Kitchen'],
-};
-
-const INITIAL_USERS: AdminUser[] = [
-  { id: 'u1', name: 'WATAN Super Admin', email: 'admin@watanrestaurant.co.uk', role: 'SUPER_ADMIN', status: 'active', lastLogin: '—', createdAt: '2026-11-17', permissions: PERMISSIONS_BY_ROLE.SUPER_ADMIN },
-  { id: 'u2', name: 'Watan Southall Admin', email: 'southall@watanrestaurant.co.uk', role: 'MANAGER', status: 'active', lastLogin: '—', createdAt: '2026-11-17', permissions: PERMISSIONS_BY_ROLE.MANAGER },
-  { id: 'u3', name: 'Watan Ilford Admin', email: 'ilford@watanrestaurant.co.uk', role: 'MANAGER', status: 'active', lastLogin: '—', createdAt: '2026-11-17', permissions: PERMISSIONS_BY_ROLE.MANAGER },
-  { id: 'u4', name: 'Watan Tooting Admin', email: 'tooting@watanrestaurant.co.uk', role: 'MANAGER', status: 'active', lastLogin: '—', createdAt: '2026-11-17', permissions: PERMISSIONS_BY_ROLE.MANAGER },
-  { id: 'u5', name: 'Watan Wood Green Admin', email: 'woodgreen@watanrestaurant.co.uk', role: 'MANAGER', status: 'active', lastLogin: '—', createdAt: '2026-11-17', permissions: PERMISSIONS_BY_ROLE.MANAGER },
-];
-
-interface UserModalProps {
-  user: AdminUser | null;
+function UserModal({
+  account,
+  isSuperAdmin,
+  onClose,
+  onSave,
+}: {
+  account: AdminAccount | null;
+  isSuperAdmin: boolean;
   onClose: () => void;
-  onSave: (u: AdminUser) => void;
-}
+  onSave: (acc: AdminAccount, prevEmail?: string) => void;
+}) {
+  const isNew = !account;
+  const [form, setForm] = useState<AdminAccount>(
+    account ?? {
+      email: '',
+      password: '',
+      name: '',
+      role: 'RESTAURANT_MANAGER',
+      roleLabel: ROLE_LABELS.RESTAURANT_MANAGER,
+      locationId: 'southall',
+    }
+  );
+  const [showPass, setShowPass] = useState(true);
 
-function UserModal({ user, onClose, onSave }: UserModalProps) {
-  const isNew = !user;
-  const [form, setForm] = useState<AdminUser>(user ?? {
-    id: `u-${Date.now()}`,
-    name: '',
-    email: '',
-    role: 'STAFF',
-    status: 'active',
-    lastLogin: 'Never',
-    createdAt: new Date().toISOString().split('T')[0],
-    permissions: PERMISSIONS_BY_ROLE.STAFF,
-  });
-  const [showPass, setShowPass] = useState(false);
-  const [password, setPassword] = useState('');
+  const allowedRoles = (Object.keys(ROLE_LABELS) as AdminRole[]).filter(
+    (r) => isSuperAdmin || r !== 'SUPER_ADMIN'
+  );
 
-  const handleRoleChange = (role: Role) => {
-    setForm(f => ({ ...f, role, permissions: PERMISSIONS_BY_ROLE[role] }));
+  const handleRoleChange = (role: AdminRole) => {
+    setForm((f) => ({
+      ...f,
+      role,
+      roleLabel: role === 'CENTRAL_OPS' ? 'Watan Admin' : ROLE_LABELS[role],
+      locationId: role === 'SUPER_ADMIN' || role === 'CENTRAL_OPS' || role === 'FINANCE' ? 'all' : f.locationId === 'all' ? 'southall' : f.locationId,
+    }));
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.75)' }}>
-      <div className="w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto" style={{ background: 'var(--admin-card)' }}>
+      <div className="w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto" style={{ background: 'var(--admin-card)', borderColor: 'var(--admin-border)' }}>
         <div className="flex items-center justify-between p-5 border-b" style={{ borderColor: 'var(--admin-border)' }}>
-          <h2 className="font-extrabold text-admin-foreground text-lg">{isNew ? 'Add New User' : 'Edit User'}</h2>
+          <h2 className="font-extrabold text-admin-foreground text-lg">{isNew ? 'Add New User' : 'Edit Username & Password'}</h2>
           <button onClick={onClose} className="w-8 h-8 rounded-lg flex items-center justify-center text-admin-muted hover:bg-white/5"><X size={16} /></button>
         </div>
         <div className="p-5 space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-admin-muted mb-1.5 uppercase tracking-wide">Full Name</label>
-              <input value={form.name} onChange={(e) => setForm(f => ({ ...f, name: e.target.value }))} className="w-full px-3 py-2.5 rounded-xl text-sm font-semibold text-admin-foreground border outline-none focus:border-primary" style={{ background: 'var(--admin-bg)', borderColor: 'var(--admin-border)' }} placeholder="Full name" />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-admin-muted mb-1.5 uppercase tracking-wide">Email</label>
-              <input type="email" value={form.email} onChange={(e) => setForm(f => ({ ...f, email: e.target.value }))} className="w-full px-3 py-2.5 rounded-xl text-sm font-semibold text-admin-foreground border outline-none focus:border-primary" style={{ background: 'var(--admin-bg)', borderColor: 'var(--admin-border)' }} placeholder="email@watanrestaurant.co.uk" />
-            </div>
-          </div>
-          {isNew && (
-            <div>
-              <label className="block text-xs font-bold text-admin-muted mb-1.5 uppercase tracking-wide">Password</label>
-              <div className="relative">
-                <input type={showPass ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-3 py-2.5 pr-10 rounded-xl text-sm font-semibold text-admin-foreground border outline-none focus:border-primary" style={{ background: 'var(--admin-bg)', borderColor: 'var(--admin-border)' }} placeholder="Min 8 characters" />
-                <button onClick={() => setShowPass(!showPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-admin-muted">{showPass ? <EyeOff size={15} /> : <Eye size={15} />}</button>
-              </div>
-            </div>
-          )}
           <div>
-            <label className="block text-xs font-bold text-admin-muted mb-2 uppercase tracking-wide">Role</label>
-            <div className="grid grid-cols-2 gap-2">
-              {(Object.keys(ROLE_CONFIG) as Role[]).map((role) => {
-                const rc = ROLE_CONFIG[role];
-                const isSelected = form.role === role;
-                return (
-                  <button
-                    key={role}
-                    onClick={() => handleRoleChange(role)}
-                    className="p-3 rounded-xl border text-left transition-all"
-                    style={{ borderColor: isSelected ? rc.color : 'var(--admin-border)', background: isSelected ? rc.bg : 'var(--admin-bg)' }}
-                  >
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-extrabold" style={{ color: rc.color }}>{rc.label}</span>
-                      {isSelected && <Check size={12} style={{ color: rc.color }} />}
-                    </div>
-                    <p className="text-xs text-admin-muted leading-tight">{rc.description}</p>
-                  </button>
-                );
-              })}
+            <label className="block text-xs font-bold text-admin-muted mb-1.5 uppercase tracking-wide">Full Name</label>
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full px-3 py-2.5 rounded-xl text-sm font-semibold text-admin-foreground border outline-none focus:border-primary" style={{ background: 'var(--admin-bg)', borderColor: 'var(--admin-border)' }} />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-admin-muted mb-1.5 uppercase tracking-wide">Username / Email</label>
+            <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="w-full px-3 py-2.5 rounded-xl text-sm font-semibold text-admin-foreground border outline-none focus:border-primary" style={{ background: 'var(--admin-bg)', borderColor: 'var(--admin-border)' }} />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-admin-muted mb-1.5 uppercase tracking-wide">Password</label>
+            <div className="relative">
+              <input type={showPass ? 'text' : 'password'} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="w-full px-3 py-2.5 pr-10 rounded-xl text-sm font-mono font-semibold text-admin-foreground border outline-none focus:border-primary" style={{ background: 'var(--admin-bg)', borderColor: 'var(--admin-border)' }} />
+              <button type="button" onClick={() => setShowPass(!showPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-admin-muted">{showPass ? <EyeOff size={15} /> : <Eye size={15} />}</button>
             </div>
           </div>
           <div>
-            <label className="block text-xs font-bold text-admin-muted mb-2 uppercase tracking-wide">Permissions (based on role)</label>
-            <div className="flex flex-wrap gap-1.5">
-              {PERMISSIONS_BY_ROLE[form.role].map((p) => (
-                <span key={p} className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ background: 'rgba(59,130,246,0.12)', color: '#3B82F6' }}>{p}</span>
+            <label className="block text-xs font-bold text-admin-muted mb-1.5 uppercase tracking-wide">Role</label>
+            <select value={form.role} onChange={(e) => handleRoleChange(e.target.value as AdminRole)} className="w-full px-3 py-2.5 rounded-xl text-sm font-semibold text-admin-foreground border outline-none focus:border-primary" style={{ background: 'var(--admin-bg)', borderColor: 'var(--admin-border)' }}>
+              {allowedRoles.map((r) => (
+                <option key={r} value={r}>{r === 'CENTRAL_OPS' ? 'Watan Admin (Client)' : ROLE_LABELS[r]}</option>
               ))}
-            </div>
+            </select>
           </div>
           <div>
-            <label className="block text-xs font-bold text-admin-muted mb-1.5 uppercase tracking-wide">Status</label>
-            <div className="flex gap-2">
-              {(['active', 'inactive'] as const).map((s) => (
-                <button key={s} onClick={() => setForm(f => ({ ...f, status: s }))} className="flex-1 py-2.5 rounded-xl text-sm font-bold transition-colors capitalize" style={{ background: form.status === s ? (s === 'active' ? '#10984B' : '#EF4444') : 'var(--admin-bg)', color: form.status === s ? '#fff' : 'var(--admin-muted)', border: `1px solid ${form.status === s ? 'transparent' : 'var(--admin-border)'}` }}>
-                  {s}
-                </button>
+            <label className="block text-xs font-bold text-admin-muted mb-1.5 uppercase tracking-wide">Assigned Branch</label>
+            <select value={form.locationId} onChange={(e) => setForm({ ...form, locationId: e.target.value as LocationId | 'all' })} className="w-full px-3 py-2.5 rounded-xl text-sm font-semibold text-admin-foreground border outline-none focus:border-primary" style={{ background: 'var(--admin-bg)', borderColor: 'var(--admin-border)' }}>
+              <option value="all">All 4 Branches</option>
+              {LOCATIONS.map((l) => (
+                <option key={l.id} value={l.id}>{l.name}</option>
               ))}
-            </div>
+            </select>
           </div>
         </div>
         <div className="flex items-center justify-end gap-3 p-5 border-t" style={{ borderColor: 'var(--admin-border)' }}>
-          <button onClick={onClose} className="px-5 py-2.5 rounded-xl text-sm font-bold text-admin-muted hover:bg-white/5 transition-colors">Cancel</button>
-          <button onClick={() => { onSave(form); onClose(); }} className="px-5 py-2.5 rounded-xl text-sm font-bold text-white flex items-center gap-2" style={{ background: 'var(--primary)' }}>
+          <button onClick={onClose} className="px-5 py-2.5 rounded-xl text-sm font-bold text-admin-muted hover:bg-white/5">Cancel</button>
+          <button
+            disabled={!form.name.trim() || !form.email.trim() || !form.password.trim()}
+            onClick={() => {
+              onSave(form, account?.email);
+              onClose();
+            }}
+            className="px-5 py-2.5 rounded-xl text-sm font-bold text-white flex items-center gap-2 disabled:opacity-50"
+            style={{ background: 'var(--primary)' }}
+          >
             <Check size={15} /> {isNew ? 'Create User' : 'Save Changes'}
           </button>
         </div>
@@ -146,44 +121,71 @@ function UserModal({ user, onClose, onSave }: UserModalProps) {
 }
 
 export default function AdminUsersPage() {
-  const [users, setUsers] = useState<AdminUser[]>(INITIAL_USERS);
-  const [editTarget, setEditTarget] = useState<AdminUser | null | undefined>(undefined);
+  const [accounts, setAccounts] = useState<AdminAccount[]>([]);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+  const [editTarget, setEditTarget] = useState<AdminAccount | null | undefined>(undefined);
   const [activeTab, setActiveTab] = useState<'users' | 'roles'>('users');
+  const [savedMsg, setSavedMsg] = useState('');
 
-  const saveUser = (u: AdminUser) => {
-    setUsers((prev) => {
-      const exists = prev.find((x) => x.id === u.id);
-      if (exists) return prev.map((x) => x.id === u.id ? u : x);
-      return [...prev, u];
-    });
+  useEffect(() => {
+    setIsSuperAdmin(getSession()?.role === 'SUPER_ADMIN');
+    setAccounts(getManagedAccounts());
+  }, []);
+
+  // Admin (non-Super Admin) CANNOT see SUPER_ADMIN accounts at all!
+  const visibleAccounts = accounts.filter((a) => isSuperAdmin || a.role !== 'SUPER_ADMIN');
+
+  const handleSave = (updated: AdminAccount, prevEmail?: string) => {
+    const next = prevEmail
+      ? accounts.map((a) => (a.email === prevEmail ? updated : a))
+      : [...accounts, updated];
+    setAccounts(next);
+    saveManagedAccounts(next);
+    setSavedMsg(`Saved credentials for ${updated.name} — ready to sign in!`);
+    setTimeout(() => setSavedMsg(''), 3500);
   };
 
-  const deleteUser = (id: string) => {
-    setUsers((prev) => prev.filter((u) => u.id !== id));
+  const handleDelete = (email: string) => {
+    if (!isSuperAdmin) return;
+    if (!confirm(`Delete account ${email}?`)) return;
+    const next = accounts.filter((a) => a.email !== email);
+    setAccounts(next);
+    saveManagedAccounts(next);
+    setSavedMsg(`Deleted ${email}.`);
+    setTimeout(() => setSavedMsg(''), 3000);
   };
+
+  const visibleRoles = (Object.keys(ROLE_LABELS) as AdminRole[]).filter(
+    (r) => isSuperAdmin || r !== 'SUPER_ADMIN'
+  );
 
   return (
     <AdminLayout activePage="users">
       <div className="p-6 max-w-5xl mx-auto">
-        {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: 'rgba(237,32,36,0.15)' }}>
-              <Users size={20} style={{ color: 'var(--primary)' }} />
+            <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-primary/15">
+              <Users size={20} className="text-primary" />
             </div>
             <div>
-              <h1 className="text-xl font-extrabold text-admin-foreground">Users & Roles</h1>
-              <p className="text-xs text-admin-muted mt-0.5">{users.length} users · {users.filter(u => u.status === 'active').length} active</p>
+              <h1 className="text-xl font-extrabold text-admin-foreground">Users &amp; Roles</h1>
+              <p className="text-xs text-admin-muted mt-0.5">{visibleAccounts.length} accounts</p>
             </div>
           </div>
-          <button onClick={() => setEditTarget(null)} className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold text-white transition-colors" style={{ background: 'var(--primary)' }}>
+          <button onClick={() => setEditTarget(null)} className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold text-white" style={{ background: 'var(--primary)' }}>
             <Plus size={16} /> Add User
           </button>
         </div>
 
-        {/* Tabs */}
+        {savedMsg && (
+          <div className="mb-4 px-4 py-3 rounded-xl text-sm font-semibold bg-secondary/15 text-secondary border border-secondary/30 flex items-center gap-2">
+            <Check size={16} /> {savedMsg}
+          </div>
+        )}
+
         <div className="flex gap-1 mb-6 p-1 rounded-xl" style={{ background: 'var(--admin-bg)' }}>
-          {[{ id: 'users', label: 'Users' }, { id: 'roles', label: 'Roles & Permissions' }].map((tab) => (
+          {[{ id: 'users', label: 'Users & Credentials' }, { id: 'roles', label: 'Roles & Permissions' }].map((tab) => (
             <button key={tab.id} onClick={() => setActiveTab(tab.id as 'users' | 'roles')} className="flex-1 py-2.5 rounded-lg text-sm font-bold transition-colors" style={{ background: activeTab === tab.id ? 'var(--admin-card)' : 'transparent', color: activeTab === tab.id ? 'var(--admin-foreground)' : 'var(--admin-muted)' }}>
               {tab.label}
             </button>
@@ -192,27 +194,41 @@ export default function AdminUsersPage() {
 
         {activeTab === 'users' && (
           <div className="space-y-3">
-            {users.map((user) => {
-              const rc = ROLE_CONFIG[user.role];
+            {visibleAccounts.map((acc) => {
+              const rc = ROLE_COLORS[acc.role];
+              const isShown = Boolean(revealed[acc.email]);
               return (
-                <div key={user.id} className="flex items-center gap-4 p-4 rounded-2xl border" style={{ background: 'var(--admin-card)', borderColor: 'var(--admin-border)' }}>
+                <div key={acc.email} className="flex flex-col sm:flex-row sm:items-center gap-4 p-4 rounded-2xl border" style={{ background: 'var(--admin-card)', borderColor: 'var(--admin-border)' }}>
                   <div className="w-10 h-10 rounded-xl flex items-center justify-center font-extrabold text-lg flex-shrink-0" style={{ background: rc.bg, color: rc.color }}>
-                    {user.name.charAt(0).toUpperCase()}
+                    {acc.name.charAt(0).toUpperCase()}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-bold text-admin-foreground">{user.name}</span>
-                      <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ background: rc.bg, color: rc.color }}>{rc.label}</span>
-                      {user.status === 'inactive' && <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ background: 'rgba(107,114,128,0.15)', color: '#6B7280' }}>Inactive</span>}
+                      <span className="font-bold text-admin-foreground">{acc.name}</span>
+                      <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ background: rc.bg, color: rc.color }}>{acc.roleLabel}</span>
+                      <span className="text-[11px] font-semibold text-admin-muted capitalize">· {acc.locationId === 'all' ? 'All branches' : acc.locationId.replace('-', ' ')}</span>
                     </div>
-                    <div className="flex items-center gap-3 mt-1">
-                      <span className="flex items-center gap-1 text-xs text-admin-muted"><Mail size={11} /> {user.email}</span>
-                      <span className="text-xs text-admin-muted">Last login: {user.lastLogin}</span>
+                    <div className="flex flex-wrap items-center gap-4 mt-1.5 text-xs">
+                      <span className="flex items-center gap-1.5 text-admin-muted"><Mail size={12} className="text-primary" /> {acc.email}</span>
+                      <span className="flex items-center gap-1.5 font-mono text-admin-foreground">
+                        <Lock size={12} className="text-primary" />
+                        {isShown ? acc.password : '••••••••••'}
+                        <button
+                          type="button"
+                          onClick={() => setRevealed((p) => ({ ...p, [acc.email]: !p[acc.email] }))}
+                          className="text-admin-muted hover:text-admin-foreground ml-1"
+                          title={isShown ? 'Hide password' : 'Show password'}
+                        >
+                          {isShown ? <EyeOff size={13} /> : <Eye size={13} />}
+                        </button>
+                      </span>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button onClick={() => setEditTarget(user)} className="w-8 h-8 rounded-lg flex items-center justify-center text-admin-muted hover:text-admin-foreground hover:bg-white/5 transition-colors"><Edit2 size={14} /></button>
-                    <button onClick={() => deleteUser(user.id)} className="w-8 h-8 rounded-lg flex items-center justify-center text-admin-muted hover:text-red-400 transition-colors"><Trash2 size={14} /></button>
+                    <button onClick={() => setEditTarget(acc)} className="w-8 h-8 rounded-lg flex items-center justify-center text-admin-muted hover:text-admin-foreground hover:bg-white/5" title="Edit username & password"><Edit2 size={14} /></button>
+                    {isSuperAdmin && (
+                      <button onClick={() => handleDelete(acc.email)} className="w-8 h-8 rounded-lg flex items-center justify-center text-admin-muted hover:text-red-400" title="Delete account (Super Admin only)"><Trash2 size={14} /></button>
+                    )}
                   </div>
                 </div>
               );
@@ -222,24 +238,19 @@ export default function AdminUsersPage() {
 
         {activeTab === 'roles' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {(Object.keys(ROLE_CONFIG) as Role[]).map((role) => {
-              const rc = ROLE_CONFIG[role];
-              const userCount = users.filter(u => u.role === role).length;
+            {visibleRoles.map((role) => {
+              const rc = ROLE_COLORS[role];
+              const count = visibleAccounts.filter((a) => a.role === role).length;
               return (
                 <div key={role} className="rounded-2xl border p-5" style={{ background: 'var(--admin-card)', borderColor: 'var(--admin-border)' }}>
-                  <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-2">
                       <Shield size={16} style={{ color: rc.color }} />
-                      <span className="font-extrabold text-admin-foreground">{rc.label}</span>
+                      <span className="font-extrabold text-admin-foreground">{ROLE_LABELS[role]}</span>
                     </div>
-                    <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ background: rc.bg, color: rc.color }}>{userCount} user{userCount !== 1 ? 's' : ''}</span>
+                    <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ background: rc.bg, color: rc.color }}>{count} user{count !== 1 ? 's' : ''}</span>
                   </div>
-                  <p className="text-xs text-admin-muted mb-3">{rc.description}</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {PERMISSIONS_BY_ROLE[role].map((p) => (
-                      <span key={p} className="text-xs font-semibold px-2 py-0.5 rounded-full" style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--admin-muted)' }}>{p}</span>
-                    ))}
-                  </div>
+                  <p className="text-xs text-admin-muted">{rc.desc}</p>
                 </div>
               );
             })}
@@ -248,7 +259,7 @@ export default function AdminUsersPage() {
       </div>
 
       {editTarget !== undefined && (
-        <UserModal user={editTarget} onClose={() => setEditTarget(undefined)} onSave={saveUser} />
+        <UserModal account={editTarget} isSuperAdmin={isSuperAdmin} onClose={() => setEditTarget(undefined)} onSave={handleSave} />
       )}
     </AdminLayout>
   );

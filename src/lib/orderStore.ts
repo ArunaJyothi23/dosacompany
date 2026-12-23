@@ -6,7 +6,7 @@ import { LocationId, ORDER_PREFIX } from '@/lib/locations';
 export type FulfilmentType = 'collection' | 'delivery';
 
 export type OrderStatus =
-  | 'placed' |'accepted' |'preparing' |'ready' |'out_for_delivery' |'completed' |'cancelled';
+  | 'placed' | 'accepted' | 'preparing' | 'ready' | 'out_for_delivery' | 'completed' | 'cancelled';
 
 export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'refunded' | 'partially_refunded';
 
@@ -21,8 +21,11 @@ export interface Driver {
 export interface StoredOrder {
   id: string;
   orderNumber: string;
+  userId?: string;
   locationId: LocationId;
+  branchId?: LocationId;
   type: FulfilmentType;
+  orderType?: FulfilmentType;
   status: OrderStatus;
   paymentStatus: PaymentStatus;
   stripeSessionId?: string;
@@ -47,6 +50,9 @@ const ORDERS_KEY = 'watan_orders_v1';
 const DRIVERS_KEY = 'watan_drivers_v1';
 const EVENT = 'watan-orders-updated';
 
+let syncTimer: number | null = null;
+let activeSubscribers = 0;
+
 function read<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;
   try {
@@ -61,6 +67,52 @@ function write<T>(key: string, value: T): void {
   if (typeof window === 'undefined') return;
   window.localStorage.setItem(key, JSON.stringify(value));
   window.dispatchEvent(new Event(EVENT));
+}
+
+function fetchOrdersAndDrivers(): void {
+  fetch('/api/admin/firestore?collection=orders', { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((json: { docs?: StoredOrder[] } | null) => {
+      if (!json || !Array.isArray(json.docs)) return;
+      const list = json.docs
+        .map((raw) => ({
+          ...raw,
+          locationId: raw.locationId || raw.branchId || 'southall',
+          type: raw.type || raw.orderType || 'collection',
+          history: Array.isArray(raw.history)
+            ? raw.history
+            : [{ status: raw.status || 'placed', at: raw.createdAt || new Date().toISOString() }],
+        }))
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      write(ORDERS_KEY, list);
+    })
+    .catch(() => undefined);
+
+  fetch('/api/admin/firestore?collection=drivers', { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((json: { docs?: Driver[] } | null) => {
+      if (!json || !Array.isArray(json.docs)) return;
+      write(DRIVERS_KEY, json.docs);
+    })
+    .catch(() => undefined);
+}
+
+function startFirestoreSync(): void {
+  if (typeof window === 'undefined') return;
+  fetchOrdersAndDrivers();
+  if (syncTimer === null) {
+    syncTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') fetchOrdersAndDrivers();
+    }, 8000);
+  }
+}
+
+function stopFirestoreSyncIfIdle(): void {
+  if (activeSubscribers > 0) return;
+  if (syncTimer !== null) {
+    window.clearInterval(syncTimer);
+    syncTimer = null;
+  }
 }
 
 export function getAllOrders(): StoredOrder[] {
@@ -84,11 +136,24 @@ export function nextOrderNumber(): string {
 }
 
 export function saveOrder(order: StoredOrder): void {
+  const normalized: StoredOrder = {
+    ...order,
+    branchId: order.locationId,
+    orderType: order.type,
+  };
   const all = getAllOrders();
-  const idx = all.findIndex((o) => o.id === order.id);
-  if (idx >= 0) all[idx] = order;
-  else all.unshift(order);
+  const idx = all.findIndex((o) => o.id === normalized.id);
+  if (idx >= 0) all[idx] = normalized;
+  else all.unshift(normalized);
   write(ORDERS_KEY, all);
+
+  if (typeof window !== 'undefined') {
+    fetch('/api/admin/firestore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'set', collection: 'orders', docId: normalized.id, data: normalized }),
+    }).catch(() => undefined);
+  }
 }
 
 export function updateOrder(id: string, patch: Partial<StoredOrder>): StoredOrder | undefined {
@@ -102,17 +167,45 @@ export function updateOrder(id: string, patch: Partial<StoredOrder>): StoredOrde
   }
   all[idx] = next;
   write(ORDERS_KEY, all);
+
+  if (typeof window !== 'undefined') {
+    fetch('/api/admin/firestore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'set', collection: 'orders', docId: id, data: next }),
+    }).catch(() => undefined);
+  }
   return next;
+}
+
+export async function deleteOrder(id: string): Promise<void> {
+  const all = getAllOrders().filter((o) => o.id !== id);
+  write(ORDERS_KEY, all);
+  if (typeof window !== 'undefined') {
+    const res = await fetch('/api/admin/firestore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'delete', collection: 'orders', docId: id }),
+    });
+    if (!res.ok) {
+      const json = (await res.json().catch(() => ({}))) as { message?: string };
+      throw new Error(json.message || 'Failed to delete order');
+    }
+  }
 }
 
 export function subscribeOrders(cb: () => void): () => void {
   if (typeof window === 'undefined') return () => undefined;
+  activeSubscribers += 1;
+  startFirestoreSync();
   const handler = () => cb();
   window.addEventListener(EVENT, handler);
   window.addEventListener('storage', handler);
   return () => {
+    activeSubscribers = Math.max(0, activeSubscribers - 1);
     window.removeEventListener(EVENT, handler);
     window.removeEventListener('storage', handler);
+    stopFirestoreSyncIfIdle();
   };
 }
 
@@ -123,6 +216,16 @@ export function getDrivers(locationId: LocationId | 'all'): Driver[] {
 
 export function saveDrivers(drivers: Driver[]): void {
   write(DRIVERS_KEY, drivers);
+  if (typeof window !== 'undefined') {
+    fetch('/api/admin/firestore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'batchSet',
+        items: drivers.map((d) => ({ collection: 'drivers', docId: d.id, data: d })),
+      }),
+    }).catch(() => undefined);
+  }
 }
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {

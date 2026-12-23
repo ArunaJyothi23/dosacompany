@@ -61,16 +61,19 @@ export default function AdminDashboardClient() {
 
   const byLocation = LOCATIONS.map((l) => {
     const ls = paid.filter((o) => o.locationId === l.id);
-    return { name: l.shortName, sales: Math.round(ls.reduce((s, o) => s + o.totalPence - o.refundedPence, 0) / 100), orders: ls.length };
+    return { name: l.shortName, sales: Math.round(ls.reduce((s, o) => s + (o.totalPence || 0) - (o.refundedPence || 0), 0) / 100), orders: ls.length };
   }).filter((d) => scope === 'all' || LOCATIONS.find((l) => l.id === scope)?.shortName === d.name);
 
   const topItems = useMemo(() => {
     const map = new Map<string, { qty: number; rev: number }>();
     paid.forEach((o) =>
-      o.items.forEach((i) => {
+      (o.items || []).forEach((i) => {
         const cur = map.get(i.name) ?? { qty: 0, rev: 0 };
-        const unit = i.basePrice + i.modifiers.reduce((s, m) => s + m.extraPrice, 0);
-        map.set(i.name, { qty: cur.qty + i.quantity, rev: cur.rev + unit * i.quantity });
+        const mods = Array.isArray(i.modifiers) ? i.modifiers : [];
+        const base = typeof i.basePrice === 'number' ? i.basePrice : ((i as { pricePence?: number; price?: number }).pricePence ?? (i as { price?: number }).price ?? 0);
+        const unit = base + mods.reduce((s, m) => s + (m.extraPrice || 0), 0);
+        const qty = i.quantity || 1;
+        map.set(i.name, { qty: cur.qty + qty, rev: cur.rev + unit * qty });
       })
     );
     return Array.from(map.entries()).map(([name, v]) => ({ name, ...v })).sort((a, b) => b.qty - a.qty).slice(0, 8);

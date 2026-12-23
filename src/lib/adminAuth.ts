@@ -29,21 +29,43 @@ export const ROLE_LABELS: Record<AdminRole, string> = {
 
 // Initial accounts — change passwords after first sign-in. Move to a server-side auth provider for production.
 export const ADMIN_ACCOUNTS: AdminAccount[] = [
+  // Internal / Developer Team — Full control including Delete Order, Integrations & Delete Restaurant
   { email: 'admin@watanrestaurant.co.uk', password: 'WatanAdmin2026!', name: 'WATAN Super Admin', role: 'SUPER_ADMIN', roleLabel: ROLE_LABELS.SUPER_ADMIN, locationId: 'all' },
+  // Client Main Admin — Manages Menu, Orders, Promos, Branches, App UI (cannot delete orders or edit secret keys)
+  { email: 'watanadmin@watanrestaurant.co.uk', password: 'WatanClient2026!', name: 'Watan Admin (Client)', role: 'CENTRAL_OPS', roleLabel: 'Watan Admin', locationId: 'all' },
   { email: 'operations@watanrestaurant.co.uk', password: 'WatanOps2026!', name: 'Central Operations', role: 'CENTRAL_OPS', roleLabel: ROLE_LABELS.CENTRAL_OPS, locationId: 'all' },
-  { email: 'southall@watanrestaurant.co.uk', password: 'Southall2026!', name: 'Watan Southall Admin', role: 'RESTAURANT_MANAGER', roleLabel: ROLE_LABELS.RESTAURANT_MANAGER, locationId: 'southall' },
-  { email: 'ilford@watanrestaurant.co.uk', password: 'Ilford2026!', name: 'Watan Ilford Admin', role: 'RESTAURANT_MANAGER', roleLabel: ROLE_LABELS.RESTAURANT_MANAGER, locationId: 'ilford' },
-  { email: 'tooting@watanrestaurant.co.uk', password: 'Tooting2026!', name: 'Watan Tooting Admin', role: 'RESTAURANT_MANAGER', roleLabel: ROLE_LABELS.RESTAURANT_MANAGER, locationId: 'tooting' },
-  { email: 'woodgreen@watanrestaurant.co.uk', password: 'WoodGreen2026!', name: 'Watan Wood Green Admin', role: 'RESTAURANT_MANAGER', roleLabel: ROLE_LABELS.RESTAURANT_MANAGER, locationId: 'wood-green' },
+  // Client Branch Managers — Scoped strictly to their assigned branch
+  { email: 'southall@watanrestaurant.co.uk', password: 'Southall2026!', name: 'Watan Southall Manager', role: 'RESTAURANT_MANAGER', roleLabel: ROLE_LABELS.RESTAURANT_MANAGER, locationId: 'southall' },
+  { email: 'ilford@watanrestaurant.co.uk', password: 'Ilford2026!', name: 'Watan Ilford Manager', role: 'RESTAURANT_MANAGER', roleLabel: ROLE_LABELS.RESTAURANT_MANAGER, locationId: 'ilford' },
+  { email: 'tooting@watanrestaurant.co.uk', password: 'Tooting2026!', name: 'Watan Tooting Manager', role: 'RESTAURANT_MANAGER', roleLabel: ROLE_LABELS.RESTAURANT_MANAGER, locationId: 'tooting' },
+  { email: 'woodgreen@watanrestaurant.co.uk', password: 'WoodGreen2026!', name: 'Watan Wood Green Manager', role: 'RESTAURANT_MANAGER', roleLabel: ROLE_LABELS.RESTAURANT_MANAGER, locationId: 'wood-green' },
   { email: 'kitchen.southall@watanrestaurant.co.uk', password: 'Kitchen2026!', name: 'Southall Kitchen', role: 'KITCHEN_STAFF', roleLabel: ROLE_LABELS.KITCHEN_STAFF, locationId: 'southall' },
   { email: 'finance@watanrestaurant.co.uk', password: 'Finance2026!', name: 'WATAN Finance', role: 'FINANCE', roleLabel: ROLE_LABELS.FINANCE, locationId: 'all' },
 ];
 
 const SESSION_KEY = 'watan_admin_session_v1';
 const SCOPE_KEY = 'watan_admin_scope_v1';
+const ACCOUNTS_KEY = 'watan_admin_accounts_v1';
+
+export function getManagedAccounts(): AdminAccount[] {
+  if (typeof window === 'undefined') return ADMIN_ACCOUNTS;
+  try {
+    const raw = window.localStorage.getItem(ACCOUNTS_KEY);
+    if (!raw) return ADMIN_ACCOUNTS;
+    const parsed = JSON.parse(raw) as AdminAccount[];
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : ADMIN_ACCOUNTS;
+  } catch {
+    return ADMIN_ACCOUNTS;
+  }
+}
+
+export function saveManagedAccounts(accounts: AdminAccount[]): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+}
 
 export function signIn(email: string, password: string): AdminSession | null {
-  const acc = ADMIN_ACCOUNTS.find(
+  const acc = getManagedAccounts().find(
     (a) => a.email.toLowerCase() === email.trim().toLowerCase() && a.password === password
   );
   if (!acc) return null;

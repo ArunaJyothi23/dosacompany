@@ -5,16 +5,23 @@ import Link from 'next/link';
 import { MapPin, Phone, Clock, ShoppingBag, Truck, ChevronRight } from 'lucide-react';
 import AppLogo from '@/components/ui/AppLogo';
 import { LOCATIONS, isLocationOpenNow, RestaurantLocation } from '@/lib/locations';
+import { seedFirestoreIfNeeded, subscribeLocations } from '@/lib/firestoreSync';
 import { setSelectedLocationId } from '@/lib/cartStore';
 import { formatPrice } from '@/lib/menuData';
 
 export default function LocationPickerClient() {
   const [now, setNow] = useState<Date | null>(null);
+  const [locations, setLocations] = useState<RestaurantLocation[]>(LOCATIONS);
 
   useEffect(() => {
     setNow(new Date());
     const t = setInterval(() => setNow(new Date()), 60000);
-    return () => clearInterval(t);
+    seedFirestoreIfNeeded().catch(() => undefined);
+    const unsub = subscribeLocations(setLocations);
+    return () => {
+      clearInterval(t);
+      unsub();
+    };
   }, []);
 
   return (
@@ -34,7 +41,7 @@ export default function LocationPickerClient() {
         </section>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {LOCATIONS.map((loc) => (
+          {locations.map((loc) => (
             <LocationCard key={loc.id} loc={loc} open={now ? isLocationOpenNow(loc, now) : null} />
           ))}
         </div>

@@ -17,6 +17,8 @@ export interface RestaurantLocation {
   email: string;
   collectionEnabled: boolean;
   deliveryEnabled: boolean;
+  active?: boolean;
+  isClosedOverride?: boolean;
   prepTimeMins: number;
   deliveryTimeMins: number;
   minDeliveryOrderPence: number;

@@ -15,6 +15,7 @@ import {
   ChefHat,
   Truck,
   Settings,
+  Smartphone,
   Users,
   ClipboardList,
   ChevronLeft,
@@ -38,6 +39,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'orders', label: 'Live Orders', href: '/live-order-management', icon: <ShoppingBag size={18} />, group: 'main' },
   { id: 'kitchen', label: 'Kitchen', href: '/admin-kitchen', icon: <ChefHat size={18} />, group: 'main' },
   { id: 'delivery', label: 'Delivery', href: '/admin-delivery', icon: <Truck size={18} />, group: 'main' },
+  { id: 'mobile-app', label: 'Mobile App Control', href: '/admin-mobile-app', icon: <Smartphone size={18} />, group: 'app', roles: ['SUPER_ADMIN', 'CENTRAL_OPS'] },
   { id: 'menu', label: 'Menu Management', href: '/admin-menu-management', icon: <UtensilsCrossed size={18} />, group: 'menu' },
   { id: 'modifiers', label: 'Modifiers', href: '/admin-modifiers', icon: <Sliders size={18} />, group: 'menu' },
   { id: 'qr-codes', label: 'QR Codes', href: '/admin-qr-manager', icon: <QrCode size={18} />, group: 'menu' },
@@ -51,6 +53,7 @@ const NAV_ITEMS: NavItem[] = [
 
 const GROUP_LABELS: Record<string, string> = {
   main: 'Operations',
+  app: 'App Dynamic',
   menu: 'Menu',
   finance: 'Finance',
   integrations: 'Integrations',
@@ -79,22 +82,35 @@ export default function AdminSidebar({ collapsed, activePage, session, onToggleC
       className={`flex flex-col h-full border-r flex-shrink-0 overflow-hidden transition-all duration-300 ease-in-out ${collapsed ? 'w-16' : 'w-60'}`}
       style={{ background: 'var(--admin-card)', borderColor: 'var(--admin-border)' }}
     >
-      <div className={`flex items-center h-14 border-b px-3 flex-shrink-0 ${collapsed ? 'justify-center' : 'justify-between'}`} style={{ borderColor: 'var(--admin-border)' }}>
-        {!collapsed && (
-          <div className="flex items-center gap-2">
-            <AppLogo size={30} />
-            <span className="font-extrabold text-sm text-admin-foreground leading-tight tracking-wider">WATAN</span>
+      <div className={`flex items-center h-16 border-b px-3 flex-shrink-0 ${collapsed ? 'justify-center gap-1' : 'justify-between gap-1'}`} style={{ borderColor: 'var(--admin-border)' }}>
+        {!collapsed ? (
+          <>
+            <Link href="/admin-dashboard" className="flex items-center justify-center flex-1 min-w-0 overflow-hidden py-1 hover:opacity-90 transition-opacity">
+              <AppLogo size={72} />
+            </Link>
+            <button
+              onClick={onToggleCollapse}
+              className="w-8 h-8 rounded-xl border flex items-center justify-center text-admin-muted hover:text-admin-foreground hover:bg-white/5 transition-colors flex-shrink-0"
+              style={{ borderColor: 'var(--admin-border)' }}
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar"
+            >
+              <ChevronLeft size={16} />
+            </button>
+          </>
+        ) : (
+          <div className="flex items-center justify-center gap-0.5 w-full">
+            <AppLogo size={36} />
+            <button
+              onClick={onToggleCollapse}
+              className="w-5 h-7 rounded-lg border flex items-center justify-center text-primary hover:bg-white/5 transition-colors flex-shrink-0"
+              style={{ borderColor: 'var(--admin-border)' }}
+              aria-label="Expand sidebar"
+              title="Expand sidebar"
+            >
+              <ChevronRight size={13} />
+            </button>
           </div>
-        )}
-        {collapsed && <AppLogo size={28} />}
-        {!collapsed && (
-          <button
-            onClick={onToggleCollapse}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-admin-muted hover:text-admin-foreground hover:bg-white/5 transition-colors"
-            aria-label="Collapse sidebar"
-          >
-            <ChevronLeft size={15} />
-          </button>
         )}
       </div>
 

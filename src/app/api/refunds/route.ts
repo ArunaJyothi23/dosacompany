@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
+import { getAdminDb } from '@/lib/firebaseAdmin';
 
 export const runtime = 'nodejs';
 
 interface Body {
+  orderId?: string;
   stripeSessionId?: string;
   amountPence: number;
   reason?: string;
@@ -33,6 +35,22 @@ export async function POST(req: Request) {
       { payment_intent: pi, amount: body.amountPence, reason: 'requested_by_customer', metadata: { note: body.reason ?? '' }, reverse_transfer: true },
       { idempotencyKey: `refund-${body.stripeSessionId}-${body.amountPence}` }
     );
+    const adminDb = getAdminDb();
+    if (adminDb && body.orderId) {
+      const orderRef = adminDb.collection('orders').doc(body.orderId);
+      const snap = await orderRef.get();
+      const totalPence = (snap.data()?.totalPence as number | undefined) ?? body.amountPence;
+      const prevRefunded = (snap.data()?.refundedPence as number | undefined) ?? 0;
+      const nextRefunded = prevRefunded + body.amountPence;
+      await orderRef.set(
+        {
+          refundedPence: nextRefunded,
+          paymentStatus: nextRefunded >= totalPence ? 'refunded' : 'partially_refunded',
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+    }
     return NextResponse.json({ refundId: refund.id, status: refund.status });
   } catch (e) {
     return NextResponse.json({ error: 'STRIPE_ERROR', message: e instanceof Error ? e.message : 'Refund failed.' }, { status: 502 });

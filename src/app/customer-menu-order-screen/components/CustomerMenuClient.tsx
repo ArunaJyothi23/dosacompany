@@ -4,6 +4,7 @@ import React, { useState, useRef, useCallback, useEffect, Suspense } from 'react
 import { Search, ShoppingCart, ChevronRight, X, Plus, Info, ArrowLeft, MapPin } from 'lucide-react';
 import AppLogo from '@/components/ui/AppLogo';
 import { MENU_CATEGORIES, MENU_ITEMS, MenuItem, formatPrice } from '@/lib/menuData';
+import { subscribeLocations, subscribeMenu } from '@/lib/firestoreSync';
 import { CartItem, CartModifier, getCartTotal, loadCart, saveCart, setSelectedLocationId, getSelectedLocationId } from '@/lib/cartStore';
 import { getLocation, isLocationOpenNow, LocationId } from '@/lib/locations';
 import ItemCustomisationModal from './ItemCustomisationModal';
@@ -17,6 +18,8 @@ function MenuInner() {
   const locParam = params.get('location') || getSelectedLocationId() || '';
   const location = getLocation(locParam);
 
+  const [menuItems, setMenuItems] = useState<MenuItem[]>(MENU_ITEMS);
+  const [liveLocation, setLiveLocation] = useState(location);
   const [activeCategory, setActiveCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
@@ -27,10 +30,23 @@ function MenuInner() {
   const categoryRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   useEffect(() => {
+    const unsubMenu = subscribeMenu(setMenuItems);
+    const unsubLocs = subscribeLocations((locs) => {
+      const found = locs.find((l) => l.id === locParam);
+      if (found) setLiveLocation(found);
+    });
+    return () => {
+      unsubMenu();
+      unsubLocs();
+    };
+  }, [locParam]);
+
+  useEffect(() => {
     if (!location) {
       router.replace('/');
       return;
     }
+    setLiveLocation(location);
     setSelectedLocationId(location.id);
     setCartItems(loadCart(location.id));
     setOpen(isLocationOpenNow(location, new Date()));
@@ -41,7 +57,8 @@ function MenuInner() {
     if (hydrated && location) saveCart(location.id as LocationId, cartItems);
   }, [cartItems, hydrated, location]);
 
-  const filteredItems = MENU_ITEMS.filter((item) => {
+  const filteredItems = menuItems.filter((item) => {
+    if (!item.available) return false;
     const q = searchQuery.toLowerCase();
     const matchesSearch = q === '' || item.name.toLowerCase().includes(q) || item.description.toLowerCase().includes(q);
     const matchesCategory = activeCategory === 'all' || item.categoryId === activeCategory;

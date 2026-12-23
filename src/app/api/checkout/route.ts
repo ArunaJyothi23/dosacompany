@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
-import { MENU_ITEMS } from '@/lib/menuData';
-import { LOCATIONS, calcDeliveryFee, isPostcodeDeliverable } from '@/lib/locations';
+import { MENU_ITEMS, MenuItem } from '@/lib/menuData';
+import { LOCATIONS, RestaurantLocation, calcDeliveryFee, isPostcodeDeliverable } from '@/lib/locations';
+import { getAdminDb } from '@/lib/firebaseAdmin';
 
 export const runtime = 'nodejs';
 
@@ -20,6 +21,7 @@ interface Body {
   customer: { name: string; email: string; phone: string };
   postcode?: string;
   discountPence?: number;
+  promoCode?: string;
 }
 
 const CONNECT_ENV: Record<string, string> = {
@@ -45,19 +47,41 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'BAD_REQUEST', message: 'Invalid request body.' }, { status: 400 });
   }
 
-  const location = LOCATIONS.find((l) => l.id === body.locationId);
+  const adminDb = getAdminDb();
+
+  let location: RestaurantLocation | undefined = LOCATIONS.find((l) => l.id === body.locationId);
+  if (adminDb) {
+    try {
+      const locSnap = await adminDb.collection('locations').doc(body.locationId).get();
+      if (locSnap.exists) {
+        location = locSnap.data() as RestaurantLocation;
+      }
+    } catch {
+      // Fallback to static location if Firestore read fails
+    }
+  }
   if (!location) return NextResponse.json({ error: 'BAD_LOCATION', message: 'Unknown restaurant.' }, { status: 400 });
   if (!body.items?.length) return NextResponse.json({ error: 'EMPTY_CART', message: 'Your basket is empty.' }, { status: 400 });
 
-  // Server-side price recalculation from the master menu
+  // Server-side price recalculation from live Firestore menu (with static fallback)
   let subtotal = 0;
   const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [];
   for (const it of body.items) {
-    const menuItem = MENU_ITEMS.find((m) => m.id === it.menuItemId);
+    let menuItem: (MenuItem & { pricePence?: number }) | undefined = MENU_ITEMS.find((m) => m.id === it.menuItemId);
+    if (adminDb) {
+      try {
+        const itemSnap = await adminDb.collection('menu').doc(it.menuItemId).get();
+        if (itemSnap.exists) {
+          menuItem = itemSnap.data() as MenuItem & { pricePence?: number };
+        }
+      } catch {
+        // Fallback to static menu item
+      }
+    }
     if (!menuItem || !menuItem.available) {
       return NextResponse.json({ error: 'ITEM_UNAVAILABLE', message: 'An item in your basket is no longer available.' }, { status: 400 });
     }
-    let unit = menuItem.price;
+    let unit = typeof menuItem.pricePence === 'number' ? menuItem.pricePence : menuItem.price;
     const labels: string[] = [];
     for (const mod of it.modifiers ?? []) {
       const group = menuItem.modifierGroups.find((g) => g.id === mod.groupId);
@@ -98,7 +122,24 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'NO_COLLECTION', message: 'Collection is not available at this restaurant.' }, { status: 400 });
   }
 
-  const discount = Math.max(0, Math.min(Math.floor(body.discountPence ?? 0), subtotal));
+  let computedDiscount = Math.floor(body.discountPence ?? 0);
+  if (body.promoCode && adminDb) {
+    try {
+      const code = body.promoCode.trim().toUpperCase();
+      const promoSnap = await adminDb.collection('promos').doc(code).get();
+      if (promoSnap.exists) {
+        const p = promoSnap.data() as { type: 'percent' | 'fixed'; value: number; minPence: number; active: boolean };
+        if (p.active && subtotal >= p.minPence) {
+          computedDiscount = p.type === 'percent' ? Math.round((subtotal * p.value) / 100) : p.value;
+        } else {
+          computedDiscount = 0;
+        }
+      }
+    } catch {
+      // Fallback to provided discount
+    }
+  }
+  const discount = Math.max(0, Math.min(computedDiscount, subtotal));
   const total = subtotal + deliveryFee - discount;
 
   const stripe = new Stripe(secret);

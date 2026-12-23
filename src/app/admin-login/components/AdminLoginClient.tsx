@@ -68,7 +68,8 @@ export default function AdminLoginClient() {
                   type="email"
                   autoComplete="email"
                   placeholder="you@watanrestaurant.co.uk"
-                  className={`form-input pl-10 ${errors.email ? 'form-input-error' : ''}`}
+                  className={`form-input ${errors.email ? 'form-input-error' : ''}`}
+                  style={{ paddingLeft: '2.5rem' }}
                   {...register('email', { required: 'Email is required', pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: 'Enter a valid email address' } })}
                 />
               </div>
@@ -84,7 +85,8 @@ export default function AdminLoginClient() {
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
                   placeholder="Enter your password"
-                  className={`form-input pl-10 pr-12 ${errors.password ? 'form-input-error' : ''}`}
+                  className={`form-input ${errors.password ? 'form-input-error' : ''}`}
+                  style={{ paddingLeft: '2.5rem', paddingRight: '3rem' }}
                   {...register('password', { required: 'Password is required' })}
                 />
                 <button type="button" onClick={() => setShowPassword((v) => !v)} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700" aria-label={showPassword ? 'Hide password' : 'Show password'}>

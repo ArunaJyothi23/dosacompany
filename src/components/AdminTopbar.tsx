@@ -45,27 +45,30 @@ export default function AdminTopbar({ session, onToggleSidebar }: Props) {
   const scopeLabel = scope === 'all' ? 'All restaurants' : LOCATIONS.find((l) => l.id === scope)?.name;
 
   return (
-    <header className="h-14 flex items-center justify-between px-4 xl:px-6 flex-shrink-0 border-b" style={{ background: 'var(--admin-card)', borderColor: 'var(--admin-border)' }}>
+    <header className="h-16 flex items-center justify-between px-5 xl:px-7 flex-shrink-0 border-b" style={{ background: 'var(--admin-card)', borderColor: 'var(--admin-border)' }}>
       <div className="flex items-center gap-3">
         <button onClick={onToggleSidebar} className="w-9 h-9 rounded-xl flex items-center justify-center text-admin-muted hover:text-admin-foreground hover:bg-white/5 transition-colors lg:hidden" aria-label="Toggle sidebar">
           <Menu size={18} />
         </button>
 
-        <nav className="hidden sm:flex items-center gap-1.5 text-sm">
-          <Link href="/admin-dashboard" className="text-admin-muted hover:text-admin-foreground transition-colors">WATAN</Link>
-          <span className="text-admin-border">/</span>
-          <span className="text-admin-foreground font-semibold">{session.roleLabel}</span>
-        </nav>
+        <div className="hidden sm:flex items-center gap-2.5">
+          <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border bg-primary/10 text-primary border-primary/25">
+            {session.roleLabel}
+          </span>
+          <span className="text-xs text-admin-muted font-medium hidden md:inline">
+            {session.locationId === 'all' ? 'All 4 London Branches' : scopeLabel}
+          </span>
+        </div>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-3">
         {canSwitch ? (
           <div className="relative">
-            <MapPin size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-primary pointer-events-none" />
+            <MapPin size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-primary pointer-events-none" />
             <select
               value={scope}
               onChange={(e) => setActiveScope(session, e.target.value as LocationId | 'all')}
-              className="appearance-none text-sm font-semibold bg-transparent border rounded-xl pl-8 pr-8 py-1.5 focus:outline-none focus:border-primary"
+              className="appearance-none text-xs font-bold rounded-xl border pl-9 pr-8 py-2 focus:outline-none focus:border-primary transition-colors cursor-pointer"
               style={{ borderColor: 'var(--admin-border)', color: 'var(--admin-foreground)', background: 'var(--admin-bg)' }}
               aria-label="Select restaurant"
             >
@@ -75,18 +78,23 @@ export default function AdminTopbar({ session, onToggleSidebar }: Props) {
             <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-admin-muted pointer-events-none" />
           </div>
         ) : (
-          <div className="hidden sm:flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full bg-primary/10 text-primary">
+          <div className="hidden sm:flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full bg-primary/10 text-primary border border-primary/25">
             <MapPin size={12} /> {scopeLabel}
           </div>
         )}
 
-        <div className="hidden sm:flex items-center gap-1.5 bg-secondary/10 text-secondary text-xs font-bold px-2.5 py-1.5 rounded-full">
+        <div className="hidden sm:flex items-center gap-1.5 bg-secondary/10 text-secondary text-xs font-bold px-3 py-1.5 rounded-full border border-secondary/20">
           <span className="w-1.5 h-1.5 bg-secondary rounded-full animate-pulse" />
           Live
         </div>
 
         <div className="relative">
-          <button onClick={() => setShowNotifications((v) => !v)} className="w-9 h-9 rounded-xl flex items-center justify-center text-admin-muted hover:text-admin-foreground hover:bg-white/5 transition-colors relative" aria-label="Notifications">
+          <button
+            onClick={() => setShowNotifications((v) => !v)}
+            className="w-9 h-9 rounded-xl border flex items-center justify-center text-admin-muted hover:text-admin-foreground hover:bg-white/5 transition-colors relative"
+            style={{ borderColor: 'var(--admin-border)', background: 'var(--admin-bg)' }}
+            aria-label="Notifications"
+          >
             <Bell size={16} />
             {newOrders.length > 0 && <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-primary rounded-full" />}
           </button>

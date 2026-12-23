@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
+import { getAdminDb } from '@/lib/firebaseAdmin';
 
 export const runtime = 'nodejs';
 
@@ -25,15 +26,38 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'INVALID_SIGNATURE' }, { status: 400 });
   }
 
+  const adminDb = getAdminDb();
+
   switch (event.type) {
     case 'checkout.session.completed': {
       const session = event.data.object as Stripe.Checkout.Session;
-      console.log('[stripe] paid', session.metadata?.orderId, session.metadata?.locationId, session.payment_status);
+      const orderId = session.metadata?.orderId || session.client_reference_id;
+      console.log('[stripe] paid', orderId, session.metadata?.locationId, session.payment_status);
+      if (adminDb && orderId) {
+        await adminDb.collection('orders').doc(orderId).set(
+          {
+            paymentStatus: 'paid',
+            stripeSessionId: session.id,
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        );
+      }
       break;
     }
     case 'checkout.session.expired': {
       const session = event.data.object as Stripe.Checkout.Session;
-      console.log('[stripe] expired', session.metadata?.orderId);
+      const orderId = session.metadata?.orderId || session.client_reference_id;
+      console.log('[stripe] expired', orderId);
+      if (adminDb && orderId) {
+        await adminDb.collection('orders').doc(orderId).set(
+          {
+            paymentStatus: 'failed',
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        );
+      }
       break;
     }
     case 'charge.refunded': {

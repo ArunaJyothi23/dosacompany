@@ -6,6 +6,7 @@ import { ArrowLeft, Shield, Lock, AlertCircle, Loader2, ShoppingBag, Truck, Tag 
 import AppLogo from '@/components/ui/AppLogo';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { formatPrice } from '@/lib/menuData';
+import { DEFAULT_PROMOS, PromoCode, subscribePromos } from '@/lib/firestoreSync';
 import { CartItem, getCartSubtotal, getCartVAT, loadCart, getSelectedLocationId } from '@/lib/cartStore';
 import { calcDeliveryFee, generateTimeSlots, getLocation, isPostcodeDeliverable, FulfilmentType } from '@/lib/locations';
 import { saveOrder, nextOrderNumber, StoredOrder } from '@/lib/orderStore';
@@ -40,6 +41,9 @@ function CheckoutInner() {
   const [promo, setPromo] = useState<{ code: string; discount: number } | null>(null);
   const [promoMsg, setPromoMsg] = useState('');
   const [slots, setSlots] = useState<string[]>([]);
+  const [promos, setPromos] = useState<PromoCode[]>(DEFAULT_PROMOS);
+
+  useEffect(() => subscribePromos(setPromos), []);
 
   const { register, handleSubmit, watch, setValue, formState: { errors } } = useForm<FormValues>({
     defaultValues: { fullName: '', phone: '', email: '', line1: '', city: '', postcode: '', slot: '', orderNote: '' },
@@ -72,7 +76,7 @@ function CheckoutInner() {
 
   const applyPromo = () => {
     const code = promoInput.trim().toUpperCase();
-    const p = PROMOS[code];
+    const p = promos.find((x) => x.code === code && x.active) || PROMOS[code];
     if (!p) {
       setPromo(null);
       setPromoMsg('That code is not valid.');
@@ -153,6 +157,7 @@ function CheckoutInner() {
           customer: { name: data.fullName, email: data.email, phone: data.phone },
           postcode: data.postcode,
           discountPence: discount,
+          promoCode: promo?.code,
         }),
       });
       const json = (await res.json()) as { url?: string; sessionId?: string; message?: string; error?: string };
