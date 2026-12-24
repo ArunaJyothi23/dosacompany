@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import AdminLayout from '@/components/AdminLayout';
 import {
@@ -94,8 +94,16 @@ export default function AdminMobileAppPage() {
 
   const [locations, setLocations] = useState<RestaurantLocation[]>(LOCATIONS);
   const [promos, setPromos] = useState<PromoCode[]>(DEFAULT_PROMOS);
-  const [appConfig, setAppConfig] = useState<AppConfig>(DEFAULT_APP_CONFIG);
+  const [appConfig, setAppConfigRaw] = useState<AppConfig>(DEFAULT_APP_CONFIG);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+
+  // Prevent background polling from overwriting unsaved edits while typing
+  const appDirtyRef = useRef(false);
+  const dirtyBranchIdsRef = useRef<Set<string>>(new Set());
+  const setAppConfig = (next: AppConfig | ((prev: AppConfig) => AppConfig)) => {
+    appDirtyRef.current = true;
+    setAppConfigRaw(next);
+  };
 
   const [newPromo, setNewPromo] = useState<PromoCode>({
     code: '',
@@ -203,9 +211,22 @@ export default function AdminMobileAppPage() {
 
   useEffect(() => {
     setSession(getSession());
-    const u1 = subscribeLocations(setLocations);
+    const u1 = subscribeLocations((incoming) => {
+      setLocations((prev) => {
+        if (dirtyBranchIdsRef.current.size === 0) return incoming;
+        const prevMap = new Map(prev.map((p) => [p.id, p]));
+        return incoming.map((loc) =>
+          dirtyBranchIdsRef.current.has(loc.id) && prevMap.has(loc.id)
+            ? (prevMap.get(loc.id) as RestaurantLocation)
+            : loc
+        );
+      });
+    });
     const u2 = subscribePromos(setPromos);
-    const u3 = subscribeAppConfig((cfg) => setAppConfig({ ...DEFAULT_APP_CONFIG, ...cfg }));
+    const u3 = subscribeAppConfig((cfg) => {
+      if (appDirtyRef.current) return;
+      setAppConfigRaw({ ...DEFAULT_APP_CONFIG, ...cfg });
+    });
     const u4 = subscribeNotifications(setNotifications);
     return () => {
       u1();
@@ -219,6 +240,7 @@ export default function AdminMobileAppPage() {
     setSaving(true);
     try {
       await saveAppConfigToFirestore(appConfig);
+      appDirtyRef.current = false;
       flash('Published live to Watan mobile app (config/app)!');
     } catch (err) {
       flash(`Publish failed: ${err instanceof Error ? err.message : 'Check server logs'}`, true);
@@ -234,6 +256,7 @@ export default function AdminMobileAppPage() {
   };
 
   const updateLocField = (id: string, patch: Partial<RestaurantLocation>) => {
+    dirtyBranchIdsRef.current.add(id);
     setLocations((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
   };
 
@@ -241,6 +264,7 @@ export default function AdminMobileAppPage() {
     setSavingBranchId(loc.id);
     try {
       await saveLocationToFirestore(loc);
+      dirtyBranchIdsRef.current.delete(loc.id);
       flash(`Saved "${loc.name}" — live on mobile!`);
     } catch (err) {
       flash(`Save failed: ${err instanceof Error ? err.message : 'Unknown error'}`, true);
