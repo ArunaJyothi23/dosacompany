@@ -28,7 +28,7 @@ function inRange(o: StoredOrder, range: Range): boolean {
 export default function AdminDashboardClient() {
   const [orders, setOrders] = useState<StoredOrder[]>([]);
   const [scope, setScope] = useState<LocationId | 'all'>('all');
-  const [range, setRange] = useState<Range>('today');
+  const [range, setRange] = useState<Range>('all');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
 
   useEffect(() => {

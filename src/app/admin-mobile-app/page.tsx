@@ -608,11 +608,36 @@ export default function AdminMobileAppPage() {
                       footerText: '',
                     };
                     const cur: PageUiText = { ...fallback, ...(appConfig.pages?.[selectedPageId] || {}) };
-                    const setPage = (patch: Partial<PageUiText>) =>
+                    const setPage = (patch: Partial<PageUiText>) => {
+                      const nextPage = { ...cur, ...patch };
+                      const mirrored: Partial<AppConfig> = {};
+                      if (selectedPageId === 'welcome') {
+                        if (patch.headerTitle !== undefined) {
+                          mirrored.welcomeHeadline = patch.headerTitle;
+                          mirrored.welcomeHeadlineAccent = '';
+                        }
+                        if (patch.headerSubtitle !== undefined) mirrored.welcomeSubtitle = patch.headerSubtitle;
+                        if (patch.primaryCta !== undefined) mirrored.welcomeExploreBtn = patch.primaryCta;
+                        if (patch.secondaryCta !== undefined) mirrored.welcomeSignInBtn = patch.secondaryCta;
+                      } else if (selectedPageId === 'signin') {
+                        if (patch.headerTitle !== undefined) mirrored.signInTitle = patch.headerTitle;
+                        if (patch.headerSubtitle !== undefined) mirrored.signInSubtitle = patch.headerSubtitle;
+                        if (patch.primaryCta !== undefined) mirrored.signInBtn = patch.primaryCta;
+                      } else if (selectedPageId === 'register') {
+                        if (patch.headerTitle !== undefined) mirrored.registerTitle = patch.headerTitle;
+                        if (patch.headerSubtitle !== undefined) mirrored.registerPromoPill = patch.headerSubtitle;
+                      } else if (selectedPageId === 'otp') {
+                        if (patch.headerTitle !== undefined) {
+                          mirrored.otpTitle = patch.headerTitle;
+                          mirrored.otpTitleAccent = '';
+                        }
+                      }
                       setAppConfig({
                         ...appConfig,
-                        pages: { ...(DEFAULT_APP_CONFIG.pages || {}), ...(appConfig.pages || {}), [selectedPageId]: { ...cur, ...patch } },
+                        ...mirrored,
+                        pages: { ...(DEFAULT_APP_CONFIG.pages || {}), ...(appConfig.pages || {}), [selectedPageId]: nextPage },
                       });
+                    };
                     return (
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div>
