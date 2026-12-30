@@ -100,18 +100,39 @@ export default function AdminMobileAppPage() {
   const [appConfig, setAppConfigRaw] = useState<AppConfig>(DEFAULT_APP_CONFIG);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
 
-  // Super Admin Stripe Credentials state (secrets stored server-only in secrets/stripe)
-  const [stripeMode, setStripeMode] = useState<'test' | 'live'>('test');
-  const [stripePubKey, setStripePubKey] = useState('');
-  const [stripeSecretInput, setStripeSecretInput] = useState('');
-  const [stripeWebhookInput, setStripeWebhookInput] = useState('');
-  const [stripeSecretMasked, setStripeSecretMasked] = useState('');
-  const [stripeWebhookMasked, setStripeWebhookMasked] = useState('');
+  // Dual-slot Stripe Credentials state (server-only in secrets/stripe)
+  type StripeSlotView = {
+    enabled: boolean;
+    publishableKey: string;
+    secretKeyMasked: string;
+    webhookSecretMasked: string;
+    updatedAt: string | null;
+  };
+  const [stripeActiveMode, setStripeActiveMode] = useState<'test' | 'live'>('test');
   const [stripeSource, setStripeSource] = useState<'firestore' | 'env' | 'none'>('none');
-  const [stripeUpdatedAt, setStripeUpdatedAt] = useState<string | null>(null);
-  const [showStripeSecret, setShowStripeSecret] = useState(false);
-  const [showStripeWebhook, setShowStripeWebhook] = useState(false);
-  const [savingStripe, setSavingStripe] = useState(false);
+  const [stripeTest, setStripeTest] = useState<StripeSlotView>({
+    enabled: true,
+    publishableKey: '',
+    secretKeyMasked: '',
+    webhookSecretMasked: '',
+    updatedAt: null,
+  });
+  const [stripeLive, setStripeLive] = useState<StripeSlotView>({
+    enabled: false,
+    publishableKey: '',
+    secretKeyMasked: '',
+    webhookSecretMasked: '',
+    updatedAt: null,
+  });
+  const [stripeTestSecretIn, setStripeTestSecretIn] = useState('');
+  const [stripeTestWhIn, setStripeTestWhIn] = useState('');
+  const [stripeLiveSecretIn, setStripeLiveSecretIn] = useState('');
+  const [stripeLiveWhIn, setStripeLiveWhIn] = useState('');
+  const [showStripeTestSecret, setShowStripeTestSecret] = useState(false);
+  const [showStripeTestWh, setShowStripeTestWh] = useState(false);
+  const [showStripeLiveSecret, setShowStripeLiveSecret] = useState(false);
+  const [showStripeLiveWh, setShowStripeLiveWh] = useState(false);
+  const [savingStripeSlot, setSavingStripeSlot] = useState<string | null>(null);
 
   // Prevent background polling from overwriting unsaved edits while typing
   const appDirtyRef = useRef(false);
@@ -218,6 +239,35 @@ export default function AdminMobileAppPage() {
   };
 
   const isSuperAdmin = session?.role === 'SUPER_ADMIN';
+  const canManageStripe = session?.role === 'SUPER_ADMIN' || session?.role === 'CENTRAL_OPS';
+
+  const applyStripeResponse = (d: {
+    activeMode?: 'test' | 'live';
+    source?: 'firestore' | 'env' | 'none';
+    test?: Partial<StripeSlotView>;
+    live?: Partial<StripeSlotView>;
+  }) => {
+    setStripeActiveMode(d.activeMode === 'live' ? 'live' : 'test');
+    if (d.source) setStripeSource(d.source);
+    if (d.test) {
+      setStripeTest({
+        enabled: d.test.enabled !== false,
+        publishableKey: d.test.publishableKey || '',
+        secretKeyMasked: d.test.secretKeyMasked || '',
+        webhookSecretMasked: d.test.webhookSecretMasked || '',
+        updatedAt: d.test.updatedAt || null,
+      });
+    }
+    if (d.live) {
+      setStripeLive({
+        enabled: Boolean(d.live.enabled),
+        publishableKey: d.live.publishableKey || '',
+        secretKeyMasked: d.live.secretKeyMasked || '',
+        webhookSecretMasked: d.live.webhookSecretMasked || '',
+        updatedAt: d.live.updatedAt || null,
+      });
+    }
+  };
 
   const flash = (msg: string, isErr = false) => {
     setToastError(isErr);
@@ -228,17 +278,11 @@ export default function AdminMobileAppPage() {
   useEffect(() => {
     const s = getSession();
     setSession(s);
-    if (s?.role === 'SUPER_ADMIN') {
+    if (s?.role === 'SUPER_ADMIN' || s?.role === 'CENTRAL_OPS') {
       fetch('/api/admin/stripe-config')
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
-          if (!d) return;
-          setStripeMode(d.mode === 'live' ? 'live' : 'test');
-          setStripePubKey(d.publishableKey || '');
-          setStripeSecretMasked(d.secretKeyMasked || '');
-          setStripeWebhookMasked(d.webhookSecretMasked || '');
-          setStripeSource(d.source || 'none');
-          setStripeUpdatedAt(d.updatedAt || null);
+          if (d) applyStripeResponse(d);
         })
         .catch(() => {});
     }
@@ -267,38 +311,34 @@ export default function AdminMobileAppPage() {
     };
   }, []);
 
-  const handleSaveStripeCredentials = async () => {
-    if (!isSuperAdmin) return;
-    setSavingStripe(true);
+  const handleStripeAction = async (payload: Record<string, unknown>, busyKey: string, okMsg: string) => {
+    if (!canManageStripe || !session) return;
+    setSavingStripeSlot(busyKey);
     try {
       const res = await fetch('/api/admin/stripe-config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: stripeMode,
-          publishableKey: stripePubKey.trim(),
-          secretKey: stripeSecretInput.trim(),
-          webhookSecret: stripeWebhookInput.trim(),
-        }),
+        body: JSON.stringify({ ...payload, role: session.role }),
       });
       const data = await res.json();
       if (!res.ok) {
-        flash(data?.message || 'Failed to save Stripe credentials.', true);
+        flash(data?.message || 'Stripe update failed.', true);
         return;
       }
-      setStripeMode(data.mode === 'live' ? 'live' : 'test');
-      setStripePubKey(data.publishableKey || '');
-      setStripeSecretMasked(data.secretKeyMasked || '');
-      setStripeWebhookMasked(data.webhookSecretMasked || '');
-      setStripeSource(data.source || 'firestore');
-      setStripeUpdatedAt(data.updatedAt || null);
-      setStripeSecretInput('');
-      setStripeWebhookInput('');
-      flash(`Stripe ${data.mode === 'live' ? 'LIVE' : 'TEST'} credentials saved securely!`);
+      applyStripeResponse(data);
+      if (payload.slot === 'test') {
+        setStripeTestSecretIn('');
+        setStripeTestWhIn('');
+      }
+      if (payload.slot === 'live') {
+        setStripeLiveSecretIn('');
+        setStripeLiveWhIn('');
+      }
+      flash(okMsg);
     } catch (err) {
-      flash(`Stripe save failed: ${err instanceof Error ? err.message : 'Network error'}`, true);
+      flash(`Stripe update failed: ${err instanceof Error ? err.message : 'Network error'}`, true);
     } finally {
-      setSavingStripe(false);
+      setSavingStripeSlot(null);
     }
   };
 
@@ -410,7 +450,7 @@ export default function AdminMobileAppPage() {
     'w-full px-3 py-2 rounded-xl border text-sm font-medium text-admin-foreground outline-none focus:border-primary';
   const inputStyle = { background: 'var(--admin-bg)', borderColor: 'var(--admin-border)' };
 
-  const tabs: { id: TabId; label: string; icon: React.ReactNode; superOnly?: boolean }[] = [
+  const tabs: { id: TabId; label: string; icon: React.ReactNode; adminOnly?: boolean }[] = [
     { id: 'onboarding', label: 'Onboarding & Auth', icon: <ImageIcon size={14} /> },
     { id: 'pages', label: 'All Pages UI', icon: <Layers size={14} /> },
     { id: 'banners', label: 'Banners & Support', icon: <Smartphone size={14} /> },
@@ -418,10 +458,10 @@ export default function AdminMobileAppPage() {
     { id: 'promos', label: 'Promos', icon: <Tag size={14} /> },
     { id: 'legal', label: 'FAQs & Legal', icon: <FileText size={14} /> },
     { id: 'notifications', label: 'Notifications', icon: <Bell size={14} /> },
-    { id: 'integrations', label: 'Integrations', icon: <KeyRound size={14} />, superOnly: true },
+    { id: 'integrations', label: 'Integrations', icon: <KeyRound size={14} />, adminOnly: true },
   ];
 
-  const visibleTabs = tabs.filter((t) => !t.superOnly || isSuperAdmin);
+  const visibleTabs = tabs.filter((t) => !t.adminOnly || canManageStripe);
 
   return (
     <AdminLayout activePage="mobile-app">
@@ -1309,159 +1349,240 @@ export default function AdminMobileAppPage() {
               </div>
             )}
 
-            {tab === 'integrations' && isSuperAdmin && (
+            {tab === 'integrations' && canManageStripe && (
               <div className="space-y-4">
-                <div className="rounded-2xl border p-5 space-y-4" style={{ background: 'var(--admin-card)', borderColor: 'var(--admin-border)' }}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <CreditCard size={18} className="text-primary" />
-                      <h2 className="font-extrabold text-admin-foreground">Stripe Payment Credentials (Test / Live)</h2>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`text-[10px] font-bold px-2.5 py-1 rounded-full uppercase ${
-                          stripeMode === 'live'
-                            ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                            : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
-                        }`}
-                      >
-                        {stripeMode === 'live' ? '● Live Mode' : '● Test Mode'}
-                      </span>
-                      <span className="text-[10px] font-semibold px-2 py-1 rounded-full border border-admin-border text-admin-muted">
-                        Source: {stripeSource === 'firestore' ? 'Admin Panel' : stripeSource === 'env' ? 'Vercel .env' : 'Not set'}
-                      </span>
-                    </div>
-                  </div>
-
-                  <p className="text-xs text-admin-muted">
-                    Switch between <strong>Test</strong> and <strong>Live</strong> keys anytime without redeploying. Secret keys are stored server-side only (<code>secrets/stripe</code>) and never exposed to customers or the mobile app. Leave secret fields blank to keep the currently saved key.
-                  </p>
-
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setStripeMode('test')}
-                      className={`px-4 py-2 rounded-xl text-xs font-bold border transition-colors ${
-                        stripeMode === 'test'
-                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                          : 'border-admin-border text-admin-muted hover:text-admin-foreground'
-                      }`}
-                    >
-                      Test Mode (pk_test / sk_test)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStripeMode('live')}
-                      className={`px-4 py-2 rounded-xl text-xs font-bold border transition-colors ${
-                        stripeMode === 'live'
-                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                          : 'border-admin-border text-admin-muted hover:text-admin-foreground'
-                      }`}
-                    >
-                      Live Mode (pk_live / sk_live)
-                    </button>
-                  </div>
-
-                  <div>
-                    <label className="text-xs text-admin-muted font-bold">
-                      Publishable Key ({stripeMode === 'live' ? 'pk_live_...' : 'pk_test_...'})
-                    </label>
-                    <input
-                      className={inputCls}
-                      style={inputStyle}
-                      placeholder={stripeMode === 'live' ? 'pk_live_...' : 'pk_test_...'}
-                      value={stripePubKey}
-                      onChange={(e) => setStripePubKey(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-xs text-admin-muted font-bold">
-                        Secret Key ({stripeMode === 'live' ? 'sk_live_...' : 'sk_test_...'})
-                      </label>
-                      <div className="relative">
-                        <input
-                          type={showStripeSecret ? 'text' : 'password'}
-                          className={`${inputCls} pr-10`}
-                          style={inputStyle}
-                          placeholder={stripeSecretMasked ? `Saved: ${stripeSecretMasked}` : (stripeMode === 'live' ? 'sk_live_...' : 'sk_test_...')}
-                          value={stripeSecretInput}
-                          onChange={(e) => setStripeSecretInput(e.target.value)}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowStripeSecret((v) => !v)}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-admin-muted hover:text-admin-foreground"
-                          title={showStripeSecret ? 'Hide' : 'Show'}
-                        >
-                          {showStripeSecret ? <EyeOff size={15} /> : <Eye size={15} />}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="text-xs text-admin-muted font-bold">Webhook Secret (whsec_...)</label>
-                      <div className="relative">
-                        <input
-                          type={showStripeWebhook ? 'text' : 'password'}
-                          className={`${inputCls} pr-10`}
-                          style={inputStyle}
-                          placeholder={stripeWebhookMasked ? `Saved: ${stripeWebhookMasked}` : 'whsec_...'}
-                          value={stripeWebhookInput}
-                          onChange={(e) => setStripeWebhookInput(e.target.value)}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowStripeWebhook((v) => !v)}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-admin-muted hover:text-admin-foreground"
-                          title={showStripeWebhook ? 'Hide' : 'Show'}
-                        >
-                          {showStripeWebhook ? <EyeOff size={15} /> : <Eye size={15} />}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <span className="text-[11px] text-admin-muted">
-                      {stripeUpdatedAt ? `Last updated: ${new Date(stripeUpdatedAt).toLocaleString('en-GB')}` : 'Using environment defaults until saved.'}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={savingStripe}
-                      onClick={handleSaveStripeCredentials}
-                      className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-primary text-black hover:opacity-90 disabled:opacity-50"
-                    >
-                      <Save size={14} /> {savingStripe ? 'Saving...' : 'Save Stripe Credentials'}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border p-5 space-y-4" style={{ background: 'var(--admin-card)', borderColor: 'var(--admin-border)' }}>
+                <div className="rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-2" style={{ background: 'var(--admin-card)', borderColor: 'var(--admin-border)' }}>
                   <div className="flex items-center gap-2">
-                    <ShieldCheck size={18} className="text-primary" />
-                    <h2 className="font-extrabold text-admin-foreground">Super Admin Integrations (`config/app`)</h2>
+                    <CreditCard size={18} className="text-primary" />
+                    <div>
+                      <h2 className="font-extrabold text-admin-foreground text-sm">Stripe Payment Keys — Independent Test &amp; Live Slots</h2>
+                      <p className="text-[11px] text-admin-muted">
+                        Store Test and Live keys separately. Both Super Admin &amp; Watan Admin can edit keys; only <strong>Super Admin</strong> can enable/disable a slot.
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <label className="text-xs text-admin-muted font-bold">Stripe Backend URL (e.g. https://watan-online.vercel.app)</label>
-                    <input className={inputCls} style={inputStyle} value={appConfig.stripeBackendUrl || ''} onChange={(e) => setAppConfig({ ...appConfig, stripeBackendUrl: e.target.value })} />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="text-xs text-admin-muted font-bold">MSG91 Auth Key</label>
-                      <input type="password" className={inputCls} style={inputStyle} value={appConfig.msg91AuthKey || ''} onChange={(e) => setAppConfig({ ...appConfig, msg91AuthKey: e.target.value })} />
-                    </div>
-                    <div>
-                      <label className="text-xs text-admin-muted font-bold">MSG91 Template ID</label>
-                      <input className={inputCls} style={inputStyle} value={appConfig.msg91TemplateId || ''} onChange={(e) => setAppConfig({ ...appConfig, msg91TemplateId: e.target.value })} />
-                    </div>
-                    <div>
-                      <label className="text-xs text-admin-muted font-bold">MSG91 Sender ID</label>
-                      <input className={inputCls} style={inputStyle} value={appConfig.msg91SenderId || ''} onChange={(e) => setAppConfig({ ...appConfig, msg91SenderId: e.target.value })} />
-                    </div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`text-[10px] font-bold px-2.5 py-1 rounded-full uppercase ${
+                        stripeActiveMode === 'live'
+                          ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                          : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                      }`}
+                    >
+                      Active: {stripeActiveMode.toUpperCase()}
+                    </span>
+                    <span className="text-[10px] font-semibold px-2 py-1 rounded-full border border-admin-border text-admin-muted">
+                      Source: {stripeSource === 'firestore' ? 'Admin Panel' : stripeSource === 'env' ? 'Vercel .env' : 'Not set'}
+                    </span>
                   </div>
                 </div>
+
+                {(['test', 'live'] as const).map((slot) => {
+                  const isLive = slot === 'live';
+                  const view = isLive ? stripeLive : stripeTest;
+                  const setView = isLive ? setStripeLive : setStripeTest;
+                  const secIn = isLive ? stripeLiveSecretIn : stripeTestSecretIn;
+                  const setSecIn = isLive ? setStripeLiveSecretIn : setStripeTestSecretIn;
+                  const whIn = isLive ? stripeLiveWhIn : stripeTestWhIn;
+                  const setWhIn = isLive ? setStripeLiveWhIn : setStripeTestWhIn;
+                  const showSec = isLive ? showStripeLiveSecret : showStripeTestSecret;
+                  const setShowSec = isLive ? setShowStripeLiveSecret : setShowStripeTestSecret;
+                  const showWh = isLive ? showStripeLiveWh : showStripeTestWh;
+                  const setShowWh = isLive ? setShowStripeLiveWh : setShowStripeTestWh;
+                  const isActive = stripeActiveMode === slot;
+
+                  return (
+                    <div
+                      key={slot}
+                      className={`rounded-2xl border p-5 space-y-3 ${!view.enabled ? 'opacity-70' : ''}`}
+                      style={{
+                        background: 'var(--admin-card)',
+                        borderColor: isActive ? (isLive ? 'rgba(16,185,129,0.5)' : 'rgba(245,158,11,0.5)') : 'var(--admin-border)',
+                      }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-extrabold text-admin-foreground text-sm">
+                            {isLive ? 'Live Keys (Production)' : 'Test Keys (Sandbox)'}
+                          </h3>
+                          {isActive && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/20 text-primary">
+                              ACTIVE
+                            </span>
+                          )}
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              view.enabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-red-500/15 text-red-400'
+                            }`}
+                          >
+                            {view.enabled ? 'ENABLED' : 'DISABLED'}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          {!isActive && view.enabled && (
+                            <button
+                              type="button"
+                              disabled={savingStripeSlot === `mode-${slot}`}
+                              onClick={() =>
+                                handleStripeAction(
+                                  { action: 'setActiveMode', activeMode: slot },
+                                  `mode-${slot}`,
+                                  `Switched active Stripe mode to ${slot.toUpperCase()}!`
+                                )
+                              }
+                              className="px-3 py-1.5 rounded-lg text-[11px] font-bold border border-primary/40 text-primary hover:bg-primary/10"
+                            >
+                              Use {isLive ? 'Live' : 'Test'} Mode
+                            </button>
+                          )}
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              disabled={savingStripeSlot === `toggle-${slot}`}
+                              onClick={() =>
+                                handleStripeAction(
+                                  { action: 'toggleEnabled', slot, enabled: !view.enabled },
+                                  `toggle-${slot}`,
+                                  `${slot.toUpperCase()} keys ${!view.enabled ? 'enabled' : 'disabled'}!`
+                                )
+                              }
+                              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold border ${
+                                view.enabled
+                                  ? 'border-red-500/40 text-red-400 hover:bg-red-500/10'
+                                  : 'border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10'
+                              }`}
+                            >
+                              {view.enabled ? <ToggleRight size={14} /> : <ToggleLeft size={14} />}
+                              {view.enabled ? 'Disable' : 'Enable'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-xs text-admin-muted font-bold">
+                          Publishable Key ({isLive ? 'pk_live_...' : 'pk_test_...'})
+                        </label>
+                        <input
+                          name={`watan_stripe_pk_${slot}`}
+                          autoComplete="off"
+                          data-lpignore="true"
+                          className={inputCls}
+                          style={inputStyle}
+                          placeholder={isLive ? 'pk_live_...' : 'pk_test_...'}
+                          value={view.publishableKey}
+                          onChange={(e) => setView((prev) => ({ ...prev, publishableKey: e.target.value }))}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="text-xs text-admin-muted font-bold">
+                            Secret Key ({isLive ? 'sk_live_...' : 'sk_test_...'})
+                          </label>
+                          <div className="relative">
+                            <input
+                              name={`watan_stripe_sk_${slot}`}
+                              autoComplete="new-password"
+                              data-lpignore="true"
+                              type={showSec ? 'text' : 'password'}
+                              className={`${inputCls} pr-10`}
+                              style={inputStyle}
+                              placeholder={view.secretKeyMasked ? `Saved: ${view.secretKeyMasked}` : (isLive ? 'sk_live_...' : 'sk_test_...')}
+                              value={secIn}
+                              onChange={(e) => setSecIn(e.target.value)}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowSec((v) => !v)}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-admin-muted hover:text-admin-foreground"
+                            >
+                              {showSec ? <EyeOff size={15} /> : <Eye size={15} />}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="text-xs text-admin-muted font-bold">Webhook Secret (whsec_...)</label>
+                          <div className="relative">
+                            <input
+                              name={`watan_stripe_wh_${slot}`}
+                              autoComplete="new-password"
+                              data-lpignore="true"
+                              type={showWh ? 'text' : 'password'}
+                              className={`${inputCls} pr-10`}
+                              style={inputStyle}
+                              placeholder={view.webhookSecretMasked ? `Saved: ${view.webhookSecretMasked}` : 'whsec_...'}
+                              value={whIn}
+                              onChange={(e) => setWhIn(e.target.value)}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowWh((v) => !v)}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-admin-muted hover:text-admin-foreground"
+                            >
+                              {showWh ? <EyeOff size={15} /> : <Eye size={15} />}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <span className="text-[11px] text-admin-muted">
+                          {view.updatedAt ? `Updated: ${new Date(view.updatedAt).toLocaleString('en-GB')}` : 'Leave secret blank to keep saved key.'}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={savingStripeSlot === `save-${slot}`}
+                          onClick={() =>
+                            handleStripeAction(
+                              {
+                                action: 'saveSlot',
+                                slot,
+                                publishableKey: view.publishableKey.trim(),
+                                secretKey: secIn.trim(),
+                                webhookSecret: whIn.trim(),
+                              },
+                              `save-${slot}`,
+                              `Saved ${slot.toUpperCase()} Stripe keys securely!`
+                            )
+                          }
+                          className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-primary text-black hover:opacity-90 disabled:opacity-50"
+                        >
+                          <Save size={14} /> {savingStripeSlot === `save-${slot}` ? 'Saving...' : `Save ${isLive ? 'Live' : 'Test'} Keys`}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {isSuperAdmin && (
+                  <div className="rounded-2xl border p-5 space-y-4" style={{ background: 'var(--admin-card)', borderColor: 'var(--admin-border)' }}>
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck size={18} className="text-primary" />
+                      <h2 className="font-extrabold text-admin-foreground">Super Admin Integrations (`config/app`)</h2>
+                    </div>
+                    <div>
+                      <label className="text-xs text-admin-muted font-bold">Stripe Backend URL (e.g. https://watan-online.vercel.app)</label>
+                      <input className={inputCls} style={inputStyle} value={appConfig.stripeBackendUrl || ''} onChange={(e) => setAppConfig({ ...appConfig, stripeBackendUrl: e.target.value })} />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="text-xs text-admin-muted font-bold">MSG91 Auth Key</label>
+                        <input type="password" className={inputCls} style={inputStyle} value={appConfig.msg91AuthKey || ''} onChange={(e) => setAppConfig({ ...appConfig, msg91AuthKey: e.target.value })} />
+                      </div>
+                      <div>
+                        <label className="text-xs text-admin-muted font-bold">MSG91 Template ID</label>
+                        <input className={inputCls} style={inputStyle} value={appConfig.msg91TemplateId || ''} onChange={(e) => setAppConfig({ ...appConfig, msg91TemplateId: e.target.value })} />
+                      </div>
+                      <div>
+                        <label className="text-xs text-admin-muted font-bold">MSG91 Sender ID</label>
+                        <input className={inputCls} style={inputStyle} value={appConfig.msg91SenderId || ''} onChange={(e) => setAppConfig({ ...appConfig, msg91SenderId: e.target.value })} />
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
