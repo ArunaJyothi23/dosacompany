@@ -3,6 +3,7 @@ import Stripe from 'stripe';
 import { MENU_ITEMS, MenuItem } from '@/lib/menuData';
 import { LOCATIONS, RestaurantLocation, calcDeliveryFee, isPostcodeDeliverable } from '@/lib/locations';
 import { getAdminDb } from '@/lib/firebaseAdmin';
+import { getStripeCredentials } from '@/lib/stripeConfig';
 
 export const runtime = 'nodejs';
 
@@ -32,7 +33,7 @@ const CONNECT_ENV: Record<string, string> = {
 };
 
 export async function POST(req: Request) {
-  const secret = process.env.STRIPE_SECRET_KEY;
+  const { secretKey: secret } = await getStripeCredentials();
   if (!secret || secret.startsWith('your-')) {
     return NextResponse.json(
       { error: 'STRIPE_NOT_CONFIGURED', message: 'Online payments are not yet enabled. Stripe keys have not been added.' },

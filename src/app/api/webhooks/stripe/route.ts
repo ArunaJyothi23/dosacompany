@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { getAdminDb } from '@/lib/firebaseAdmin';
+import { getStripeCredentials } from '@/lib/stripeConfig';
 
 export const runtime = 'nodejs';
 
@@ -8,8 +9,7 @@ export const runtime = 'nodejs';
 //   {SITE_URL}/api/webhooks/stripe  (events: checkout.session.completed, checkout.session.expired, charge.refunded)
 // Persist the result to your database here once one is connected.
 export async function POST(req: Request) {
-  const secret = process.env.STRIPE_SECRET_KEY;
-  const whSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  const { secretKey: secret, webhookSecret: whSecret } = await getStripeCredentials();
   if (!secret || !whSecret || secret.startsWith('your-') || whSecret.startsWith('your-')) {
     return NextResponse.json({ error: 'STRIPE_NOT_CONFIGURED' }, { status: 503 });
   }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { getAdminDb } from '@/lib/firebaseAdmin';
+import { getStripeCredentials } from '@/lib/stripeConfig';
 
 export const runtime = 'nodejs';
 
@@ -13,7 +14,7 @@ interface Body {
 
 // Issues a full/partial refund against the Checkout Session's payment intent.
 export async function POST(req: Request) {
-  const secret = process.env.STRIPE_SECRET_KEY;
+  const { secretKey: secret } = await getStripeCredentials();
   if (!secret || secret.startsWith('your-')) {
     return NextResponse.json({ error: 'STRIPE_NOT_CONFIGURED', message: 'Stripe is not connected yet, so this refund was recorded but not sent to Stripe.' }, { status: 503 });
   }
